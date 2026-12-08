@@ -4,11 +4,12 @@ from qdrant_client import QdrantClient, AsyncQdrantClient
 from llama_index.core import VectorStoreIndex, Settings
 from llama_index.core.memory import ChatMemoryBuffer
 from llama_index.core.vector_stores import MetadataFilter, MetadataFilters, FilterOperator
+from llama_index.core.vector_stores.types import VectorStoreQueryMode
 from llama_index.vector_stores.qdrant import QdrantVectorStore
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.llms.groq import Groq
-
-COLLECTION_NAME = "documents"
+from qdrant_config import COLLECTION_NAME, DENSE_VECTOR_NAME, SPARSE_VECTOR_NAME
+from qdrant_fusion import reciprocal_rank_fusion
 
 def initialize_rag_engine():
     qdrant_url = os.getenv("QDRANT_URL", "http://localhost:6333")
@@ -18,7 +19,12 @@ def initialize_rag_engine():
     vector_store = QdrantVectorStore(
         client=client,
         aclient=aclient,
-        collection_name=COLLECTION_NAME
+        collection_name=COLLECTION_NAME,
+        enable_hybrid=True,
+        dense_vector_name=DENSE_VECTOR_NAME,
+        sparse_vector_name=SPARSE_VECTOR_NAME,
+        fastembed_sparse_model="prithivida/Splade_PP_en_v1",
+        hybrid_fusion_fn=reciprocal_rank_fusion,
     )
     print("[2/3] Loading local embedding model (BAAI/bge-small-en-v1.5)...")
     embed_model = HuggingFaceEmbedding(model_name="BAAI/bge-small-en-v1.5")
@@ -39,6 +45,7 @@ def initialize_rag_engine():
 def session_query_engine(index, owner_id: str, owner_key: str = "session_id", streaming: bool = False):
     return index.as_query_engine(
         similarity_top_k=3,
+        vector_store_query_mode=VectorStoreQueryMode.HYBRID,
         streaming=streaming,
         filters=MetadataFilters(filters=[MetadataFilter(key=owner_key, value=owner_id)]),
     )
@@ -66,6 +73,7 @@ def session_chat_engine(index, owner_id: str, owner_key: str, similarity_top_k: 
     return index.as_chat_engine(
         chat_mode="condense_plus_context", # Best mode for multi-turn RAG
         similarity_top_k=similarity_top_k,
+        vector_store_query_mode=VectorStoreQueryMode.HYBRID,
         filters=filters,
         memory=chat_memories[owner_id],
         system_prompt="You are DocuSense AI, an assistant that answers questions based on uploaded documents."

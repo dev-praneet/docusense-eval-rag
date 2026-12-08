@@ -7,11 +7,36 @@
 ## Installing dependencies according to requirements-windows.txt
     python -m pip install -r requirements-windows.txt
 
-## Docker command for quadrant db:
+## Vector DB:
+    Since our Docker Compose file uses a bind mount:
+    ```
+    qdrant:
+      volumes:
+        - ./qdrant_data:/qdrant/storage
+    ```
+    the vector data is saved in both places conceptually:
+    ```
+    Host:
+    c:\pd\docusense-eval-rag\qdrant_data
+
+    Container:
+    /qdrant/storage
+    ```
+    They are two views of the same mounted storage, not two independent copies.
+
+    So after uploading and indexing a PDF, the dense vectors, sparse vectors, chunks, and payloads will be persisted in your host’s qdrant_data folder. If the Qdrant container is deleted and recreated, the data remains because the host folder remains.
+
+    The uploaded original PDF itself is stored separately in:
+    ```
+    c:\pd\docusense-eval-rag\backend\data
+    ```
+    The qdrant_data folder contains Qdrant’s internal database files, not necessarily human-readable PDF or text files.
+### Docker command for quadrant db:
     docker run -p 6333:6333 -v C:\pd\docusense-eval-rag\qdrant_data:/qdrant/storage qdrant/qdrant
 
-## web client to access quadrant db data:
-    http://localhost:6333/dashboard#/console
+### web client to access quadrant db data:
+    http://localhost:6333/dashboard#/console    
+    and the webpage for its documentation: https://api.qdrant.tech/api-reference/points/scroll-points
 
 ## Running the API server using uvicorn:
     uvicorn main:app --reload --port 8000
@@ -82,3 +107,6 @@
 
 ## if package.json changes (also triggers npm install etc):
     docker compose up -d --build --no-deps frontend
+
+## To do:
+    when I manually delete points in the vector db, what about the corresponding docs stored in the data/uploads folder - need some way to clean that up too

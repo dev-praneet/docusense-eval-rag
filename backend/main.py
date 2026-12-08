@@ -5,7 +5,7 @@ import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
-from fastapi import FastAPI, File, HTTPException, Request, Response, status, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, status, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from qdrant_client import QdrantClient
@@ -15,6 +15,7 @@ from schemas import QueryRequest, SourceNodeMetadata, QueryResponse, HealthRespo
 from rag_engine import initialize_rag_engine, session_chat_engine, session_query_engine
 from evaluator import GroqJudgeLLM
 from vector_db import add_document_to_vector_database, delete_document_from_vector_database, claim_document_vectors
+from qdrant_config import COLLECTION_NAME
 import auth
 from deepeval.metrics import FaithfulnessMetric, AnswerRelevancyMetric, ContextualPrecisionMetric
 from deepeval.test_case import LLMTestCase
@@ -26,7 +27,7 @@ MAX_PDF_SIZE = 25 * 1024 * 1024
 SESSION_COOKIE = "docusense_session"
 AUTH_COOKIE = "docusense_auth"
 GUEST_LIFETIME = 30 * 24 * 60 * 60
-FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5175")
 BACKEND_ORIGIN = os.getenv("BACKEND_ORIGIN", "http://localhost:8000")
 
 @asynccontextmanager
@@ -163,11 +164,11 @@ async def check_health():
     qdrant_url = os.getenv("QDRANT_URL", "http://localhost:6333")
     try:
         client = QdrantClient(url=qdrant_url, timeout=60)
-        info = client.get_collection(collection_name="documents")
+        info = client.get_collection(collection_name=COLLECTION_NAME)
         return HealthResponse(
             status="healthy",
             qdrant_connected=True,
-            collection_name="documents",
+            collection_name=COLLECTION_NAME,
             total_points=info.points_count
         )
     except Exception as e:
@@ -179,10 +180,20 @@ async def check_health():
         client.close()
 
 @app.post("/api/v1/documents", status_code=status.HTTP_201_CREATED, tags=["Documents"])
-async def upload_document(request: Request, file: UploadFile = File(...)):
+async def upload_document(
+    request: Request,
+    file: UploadFile = File(...),
+    tenant_id: str = Form(
+        ...,
+        min_length=1,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9._:-]+$",
+    ),
+):
     filename = (file.filename or "").replace("\\", "/").split("/")[-1]
-    if not filename or Path(filename).suffix.lower() != ".pdf":
-        raise HTTPException(status_code=400, detail="Upload a PDF file.")
+    file_extension = Path(filename).suffix.lower()
+    if not filename or file_extension not in {".pdf", ".md", ".txt"}:
+        raise HTTPException(status_code=400, detail="Upload a PDF, Markdown, or text file.")
 
     owner_key, owner_id = request_owner(request)
     folder = UPLOAD_DIR / ("accounts" if request.state.user else "") / owner_id
@@ -201,9 +212,10 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
 
         if size == 0:
             raise HTTPException(status_code=400, detail="The uploaded PDF is empty.")
-        with destination.open("rb") as saved_file:
-            if b"%PDF-" not in saved_file.read(1024):
-                raise HTTPException(status_code=400, detail="The uploaded file is not a valid PDF.")
+        if file_extension == ".pdf":
+            with destination.open("rb") as saved_file:
+                if b"%PDF-" not in saved_file.read(1024):
+                    raise HTTPException(status_code=400, detail="The uploaded file is not a valid PDF.")
 
         chunks_indexed = await asyncio.to_thread(
             add_document_to_vector_database,
@@ -211,6 +223,7 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
             document_dir.name,
             owner_id,
             owner_key,
+            tenant_id,
         )
         auth.save_document(
             document_dir.name,

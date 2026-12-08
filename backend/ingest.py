@@ -7,7 +7,13 @@ DATA_DIR = "./data"
 CHUNK_SIZE = 500
 CHUNK_OVERLAP = 50
 
-def load_and_chunk_documents(data_path: str, document_id: str | None = None, session_id: str | None = None, user_id: str | None = None):
+def load_and_chunk_documents(
+    data_path: str,
+    document_id: str | None = None,
+    session_id: str | None = None,
+    user_id: str | None = None,
+    tenant_id: str | None = None,
+):
     path = Path(data_path)
     if not path.exists():
         raise ValueError(f"Path '{data_path}' does not exist")
@@ -17,7 +23,8 @@ def load_and_chunk_documents(data_path: str, document_id: str | None = None, ses
     else:
         if not any(path.iterdir()):
             raise ValueError(f"Directory '{data_path}' is empty")
-        reader = SimpleDirectoryReader(input_dir=str(path))
+        reader = SimpleDirectoryReader(input_dir=str(path), recursive=True)
+        print(f"loading input: {reader}")
 
     documents = reader.load_data()
     if path.is_file() and document_id:
@@ -27,6 +34,8 @@ def load_and_chunk_documents(data_path: str, document_id: str | None = None, ses
                 document.metadata["session_id"] = session_id
             if user_id:
                 document.metadata["user_id"] = user_id
+            if tenant_id:
+                document.metadata["tenant_id"] = tenant_id
 
     print(f"successfully loaded {len(documents)} document sources/pages")
 

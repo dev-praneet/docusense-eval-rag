@@ -31,6 +31,7 @@ export function Main() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [tenantId, setTenantId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [question, setQuestion] = useState("");
@@ -113,6 +114,7 @@ export function Main() {
     try {
       const form = new FormData();
       form.append("file", file);
+      form.append("tenant_id", tenantId.trim());
       const response = await fetch(`${API_URL}/documents`, {
         method: "POST", credentials: "include", body: form,
       });
@@ -283,7 +285,8 @@ export function Main() {
       <section className="document-section">
         <h3>Documents</h3>
         <form className="upload-form" onSubmit={handleUpload}>
-          <input id="pdf-upload" type="file" accept="application/pdf,.pdf" aria-label="Choose PDF" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+          <input id="tenant-id" type="text" placeholder="Tenant ID" aria-label="Tenant ID" required maxLength={128} value={tenantId} onChange={(event) => setTenantId(event.target.value)} />
+          <input id="pdf-upload" type="file" accept="application/pdf,.pdf,text/markdown,.md,text/plain,.txt" aria-label="Choose PDF, Markdown, or text file" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
           <button type="submit" disabled={busy || !file}>{busy ? "Working…" : "Upload PDF"}</button>
         </form>
         <ul className="document-list">
